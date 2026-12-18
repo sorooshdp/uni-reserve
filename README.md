@@ -85,7 +85,7 @@ Implemented in this first pass: users and roles from SSO claims, resource catalo
 | [`docs/requirements.md`](docs/requirements.md) | **v0.2**: GPU-only scope, GPU-hour quotas, claim semantics, resolved open questions, architecturally significant requirements ASR-1…9 | Draft |
 | [`research/quality-attributes.md`](research/quality-attributes.md) | Quality attribute ranking, utility tree, new/revised scenarios (QAS-1, 2b, 4, 8b, 10–13), trade-offs T-1…T-6, risks, hypotheses H5–H7 | Draft |
 | [`docs/architecture.md`](docs/architecture.md) | C4 context / container / component views, operation → module routing, runtime flows, data and deployment views, evolution roadmap | Draft |
-| [`docs/adr/ADR-001.md`](docs/adr/ADR-001.md) | Architecture style: **modular monolith** (alternatives, consequences, validation, revisit triggers) | Proposed |
+| [`docs/adr/ADR-001.md`](docs/adr/ADR-001.md) | Architecture style: **modular monolith** (alternatives, consequences, validation, revisit triggers) | Accepted |
 | [`diagrams/architecture_001.svg`](diagrams/architecture_001.svg) | C4 container view (+ [`context.svg`](diagrams/context.svg)) | Draft |
 | [`diagrams/workspace.dsl`](diagrams/workspace.dsl) | Structurizr DSL source for all C4 views | Draft |
 | [`docs/agentic/m01-ai-architecture-review.md`](docs/agentic/m01-ai-architecture-review.md) | Agentic SE challenge: AI architecture proposal at spec levels L0/L3, critique rubric, experiment E-1 | Template; **runs pending** |
