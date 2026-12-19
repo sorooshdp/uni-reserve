@@ -5,7 +5,7 @@ A real API server with 2 worker processes (= 2 instances sharing one database) i
 
 Response measure (quality-attribute-scenarios.md QAS-3): exactly one 201, all others
 409 CAPACITY_EXCEEDED, no 5xx, INV-1 holds; repeated RACE_RUNS times (50 for the M02
-evidence, 1 in CI). Set RACE_REPORT=<path> to store the per-run results as JSON.
+evidence, 5 in CI). Set RACE_REPORT=<path> to store the per-run results as JSON.
 """
 
 import asyncio

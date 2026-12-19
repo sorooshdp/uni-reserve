@@ -116,7 +116,7 @@ Paths below are the files that actually exist at the time of writing. "—" mean
 - Every `M` (must) functional requirement has at least one acceptance criterion or an explicit planned item, except `FR-AUTH-3` (admin role management — no AC yet) and `FR-BKG-5` (list bookings — still without a Gherkin scenario).
 - `FR-AVL-2` and `FR-POL-2` are now `M` and have scenarios (`AC-2.4`, `AC-12.4`).
 - Acceptance scenarios without an automated test yet include `AC-7.1` (notification assertion), `AC-8.2` (start-time expiry), `AC-11.*`, `AC-13.3`, `AC-13.4`, `AC-14.1`, `AC-15.2` — these correspond to the `DES`/`SPEC` or partially tested `IMPL` rows above.
-- **Reverse check (`openapi.yaml` ↔ routes)** is still open: `docs/specifications/openapi.yaml` is still v0.1 (references `SEM-01`/hour quotas, missing `gpuModel`/`gpuMemoryGB`, `TEMPORARILY_UNAVAILABLE`, `REASON_REQUIRED`, 403 on cancel, and marks unimplemented operations without status). It must be updated alongside the code before the check can pass.
+- **Reverse check (`openapi.yaml` ↔ routes)** now passes for the implemented operations: every `operationId` in `services/*/routes.py` and `app/main.py` exists in [`specifications/openapi.yaml`](specifications/openapi.yaml) v0.2.0 and vice versa. Eight specified operations are marked `x-status: planned` (`updateResource`, `retireResource`, maintenance list/create, `rescheduleBooking`, check-in, check-out, utilisation report). Five contract/implementation gaps are recorded in `openapi.yaml` `info.description` and above: `gpuModel` filter, capacity maximum (16 vs 1024), unknown department on `PUT quota-rules` (500 vs 404), quota department filter, and certification authorisation scope.
 
 ## Document history
 
@@ -124,3 +124,4 @@ Paths below are the files that actually exist at the time of writing. "—" mean
 |---------|------|--------|-------------|
 | 0.1 | 2026-12-03 | Initial traceability matrix (Mission 00) | Team |
 | 0.2 | 2026-12-19 | Design/code paths and statuses corrected to match the actual implementation and test suite; FR-AVL-2/FR-POL-2 → Must; new AC rows; INV-1 mechanism from ADR-002; OpenAPI reverse check recorded as open | Drafted with an AI assistant from the repository code/tests; **reviewed by: Soroosh Dadashi** |
+| 0.2.1 | 2026-12-19 | OpenAPI v0.2.0 written: implemented/planned operations and five recorded code gaps; reverse check closed for implemented operations | Updated with an AI assistant; **reviewed by: Soroosh Dadashi** |

@@ -366,4 +366,4 @@ Requirements that shape the architecture. Each Mission 01 decision (ADR) must ci
 | Version | Date | Change | Produced by |
 |---------|------|--------|-------------|
 | 0.1 | 2026-12-03 | Initial specification (Mission 00) | Team |
-| 0.2 | 2026-12-14 | GPU-only scope, GPU-hour quotas, claim semantics, ASR table (Mission 01) | Drafted with an AI assistant from v0.1 and the Mission 01 brief; **reviewed by: soroosh dadashi** |
+| 0.2 | 2026-12-14 | GPU-only scope, GPU-hour quotas, claim semantics, ASR table (Mission 01) | Drafted with an AI assistant from v0.1 and the Mission 01 brief; **reviewed by: Soroosh Dadashi** |

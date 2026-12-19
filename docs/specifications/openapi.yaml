@@ -1,10 +1,11 @@
 openapi: 3.1.0
 info:
   title: UniReserve API
-  version: 0.1.0
-  summary: University resource booking (equipment, compute, rooms)
+  version: 0.2.0
+  summary: University GPU reservation (GPU nodes only)
   description: |
-    Contract-first specification produced in Mission 00 ("Specify Before You Build").
+    Contract-first specification produced in Mission 00 ("Specify Before You Build")
+    and updated to **v0.2 (GPU scope)** for Mission 02.
 
     Conventions:
     - All timestamps are RFC 3339 in UTC and must be aligned to 15 minutes for booking intervals.
@@ -14,6 +15,25 @@ info:
     - `x-roles` lists the roles allowed to call an operation; `x-requirements` links to
       docs/requirements.md and the traceability matrix.
     - Department-scoped roles (`RESOURCE_MANAGER`, `TECHNICIAN`) only act on resources of their departments.
+    - `category` is a **GPU class** (e.g. `gpu-rtx`, `gpu-a100`); quotas are counted in
+      **GPU-hours** (`quantity × duration`).
+
+    Implementation status (Mission 02, v0.2.0):
+    - Operations **without** `x-status: planned` are implemented in the M02 code
+      (`services/*/routes.py`) and covered by tests as recorded in `docs/traceability-matrix.md`.
+    - Operations with `x-status: planned` are specified here but **not implemented** in M02;
+      their request/response schemas are the intended contract for a later mission.
+    - Known contract/implementation gaps in M02 (tracked in `docs/traceability-matrix.md`):
+      1. `GET /resources` documents the `gpuModel` filter required by FR-RES-2 v0.2, but the
+         M02 code does not filter on it yet (`x-status: gap`).
+      2. `ResourceInput.capacity` has `maximum: 16` per requirements v0.2; the M02 code and
+         database check still accept up to 1024 (`x-status: gap`).
+      3. `PUT /departments/{departmentId}/quota-rules` for an unknown department currently
+         returns 500 instead of 404 (`x-status: gap`).
+      4. `GET /users/me/quota` currently returns quota rules for all departments, not only the
+         caller's department.
+      5. Certification grant/revoke is allowed for any Resource Manager (not yet scoped to the
+         target user's department or certification type).
 servers:
   - url: http://localhost:8000/api/v1
     description: Local docker-compose
@@ -66,7 +86,12 @@ paths:
     get:
       tags: [users, policies]
       operationId: getMyQuota
-      summary: Used and remaining weekly quota per resource category
+      summary: Used and remaining weekly GPU-hours per GPU class
+      description: |
+        Returns one entry per quota rule for the caller's base role. Values are **GPU-hours**
+        (`quantity × duration`), not booked hours (FR-POL-3, BR-5).
+        M02 gap: the code currently returns rules for every department instead of filtering to
+        the caller's own department (`departmentId` is returned on each entry).
       x-roles: [STUDENT, STAFF, RESOURCE_MANAGER, TECHNICIAN, SYSTEM_ADMIN]
       x-requirements: [FR-POL-3]
       parameters:
@@ -91,6 +116,10 @@ paths:
       tags: [policies]
       operationId: listCertifications
       summary: List a user's certifications (own, or as manager)
+      description: |
+        Any user may list their own certifications (`me` or their own id). A Resource Manager
+        may list another user's certifications. M02 gap: manager access is not yet scoped to
+        the user's department.
       x-roles: [STUDENT, STAFF, RESOURCE_MANAGER, TECHNICIAN, SYSTEM_ADMIN]
       x-requirements: [FR-POL-1]
       responses:
@@ -106,6 +135,9 @@ paths:
       tags: [policies]
       operationId: grantCertification
       summary: Grant a certification to a user
+      description: |
+        M02 gap: any Resource Manager may grant a certification (not yet scoped to the target
+        user's department or certification type).
       x-roles: [RESOURCE_MANAGER]
       x-requirements: [FR-POL-1]
       requestBody:
@@ -138,6 +170,9 @@ paths:
       tags: [policies]
       operationId: revokeCertification
       summary: Revoke a certification (soft delete, keeps history)
+      description: |
+        Sets `revokedAt`; the row is kept for audit. M02 gap: any Resource Manager may revoke
+        a certification (not yet scoped to the target user's department or certification type).
       x-roles: [RESOURCE_MANAGER]
       x-requirements: [FR-POL-1]
       responses:
@@ -149,15 +184,23 @@ paths:
     get:
       tags: [resources]
       operationId: listResources
-      summary: Search the resource catalogue
+      summary: Search the GPU catalogue
+      description: |
+        Search GPU nodes by text, type, GPU class (`category`), department, location and
+        GPU model. Only `COMPUTE` nodes exist in v0.2.
       x-roles: [STUDENT, STAFF, RESOURCE_MANAGER, TECHNICIAN, SYSTEM_ADMIN]
       x-requirements: [FR-RES-2]
       parameters:
         - { name: q, in: query, description: Free-text search on name/description, schema: { type: string, maxLength: 100 } }
         - { name: type, in: query, schema: { $ref: '#/components/schemas/ResourceType' } }
-        - { name: category, in: query, schema: { type: string } }
+        - { name: category, in: query, description: GPU class, e.g. gpu-rtx or gpu-a100, schema: { type: string } }
         - { name: departmentId, in: query, schema: { type: string, format: uuid } }
         - { name: location, in: query, schema: { type: string } }
+        - name: gpuModel
+          in: query
+          description: Filter by GPU model (FR-RES-2 v0.2). Not implemented in the M02 code yet.
+          x-status: gap
+          schema: { type: string }
         - { name: includeRetired, in: query, schema: { type: boolean, default: false } }
         - $ref: '#/components/parameters/PageCursor'
         - $ref: '#/components/parameters/PageLimit'
@@ -178,7 +221,11 @@ paths:
     post:
       tags: [resources]
       operationId: createResource
-      summary: Add a resource to the department catalogue
+      summary: Add a GPU node to the department catalogue
+      description: |
+        Only `COMPUTE` resources are accepted in v0.2; any other `type` is rejected with
+        422 `VALIDATION_ERROR` (AC-13.1b). The caller must be a Resource Manager of
+        `departmentId` (AC-13.2).
       x-roles: [RESOURCE_MANAGER]
       x-requirements: [FR-RES-1]
       requestBody:
@@ -203,7 +250,7 @@ paths:
     get:
       tags: [resources]
       operationId: getResource
-      summary: Resource details including its booking policy
+      summary: GPU node details including its booking policy
       x-roles: [STUDENT, STAFF, RESOURCE_MANAGER, TECHNICIAN, SYSTEM_ADMIN]
       x-requirements: [FR-RES-2, FR-RES-4]
       responses:
@@ -214,11 +261,38 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Resource' }
+              examples:
+                gpuNode:
+                  summary: A100-01, an approval-required GPU node
+                  value:
+                    id: 3f9a1c2e-0b7d-4a51-9a39-2c1f7f0d9e11
+                    departmentId: 6f1c0000-0000-4000-8000-0000000000c5
+                    name: A100-01
+                    type: COMPUTE
+                    category: gpu-a100
+                    description: 4× NVIDIA A100 80GB in rack B2
+                    location: Data centre B, rack B2
+                    capacity: 4
+                    gpuModel: NVIDIA A100 80GB
+                    gpuMemoryGb: 80
+                    status: ACTIVE
+                    version: 1
+                    policy:
+                      minDurationMinutes: 15
+                      maxDurationMinutes: 480
+                      bookingWindowDays: 30
+                      minLeadTimeMinutes: 0
+                      requiresApproval: true
+                      maxQuantityPerBooking: null
+                      cancellationCutoffMinutes: 120
+                      allowedDepartmentIds: []
+                      requiredCertificationTypeId: a1000000-0000-4000-8000-000000000001
         '404': { $ref: '#/components/responses/NotFound' }
     patch:
       tags: [resources]
       operationId: updateResource
-      summary: Update resource attributes or policy (optimistic concurrency via If-Match)
+      summary: Update GPU node attributes or policy (optimistic concurrency via If-Match)
+      x-status: planned
       x-roles: [RESOURCE_MANAGER]
       x-requirements: [FR-RES-1]
       parameters:
@@ -253,7 +327,8 @@ paths:
     post:
       tags: [resources]
       operationId: retireResource
-      summary: Retire a resource and cancel its future active bookings
+      summary: Retire a GPU node and cancel its future active bookings
+      x-status: planned
       x-roles: [RESOURCE_MANAGER]
       x-requirements: [FR-RES-3]
       requestBody:
@@ -284,7 +359,10 @@ paths:
     get:
       tags: [availability]
       operationId: getResourceAvailability
-      summary: Free/busy timeline with remaining capacity (anonymous)
+      summary: Free/busy timeline with remaining GPUs (counts only)
+      description: |
+        Returns only remaining counts and maintenance flags, never who booked (FR-AVL-3).
+        The range may span at most 31 days.
       x-roles: [STUDENT, STAFF, RESOURCE_MANAGER, TECHNICIAN, SYSTEM_ADMIN]
       x-requirements: [FR-AVL-1, FR-AVL-3, NFR-PERF-1]
       parameters:
@@ -303,11 +381,11 @@ paths:
     get:
       tags: [availability]
       operationId: searchAvailability
-      summary: Find resources of a category with at least N free units in an interval
+      summary: Find GPU nodes of a class with at least N free GPUs in an interval
       x-roles: [STUDENT, STAFF, RESOURCE_MANAGER, TECHNICIAN, SYSTEM_ADMIN]
       x-requirements: [FR-AVL-2, NFR-PERF-1]
       parameters:
-        - { name: category, in: query, required: true, schema: { type: string } }
+        - { name: category, in: query, required: true, description: GPU class, e.g. gpu-rtx, schema: { type: string } }
         - { name: start, in: query, required: true, schema: { type: string, format: date-time } }
         - { name: end, in: query, required: true, schema: { type: string, format: date-time } }
         - { name: quantity, in: query, schema: { type: integer, minimum: 1, default: 1 } }
@@ -333,7 +411,8 @@ paths:
     get:
       tags: [maintenance]
       operationId: listMaintenanceBlocks
-      summary: List maintenance blocks of a resource
+      summary: List maintenance blocks of a GPU node
+      x-status: planned
       x-roles: [STUDENT, STAFF, RESOURCE_MANAGER, TECHNICIAN, SYSTEM_ADMIN]
       x-requirements: [FR-MNT-1]
       responses:
@@ -347,7 +426,8 @@ paths:
     post:
       tags: [maintenance]
       operationId: createMaintenanceBlock
-      summary: Block a resource for maintenance
+      summary: Block a GPU node for maintenance
+      x-status: planned
       description: |
         If active bookings overlap and `confirmCancellations` is false, responds 409 CONFLICTING_BOOKINGS
         with the affected booking IDs. With `confirmCancellations: true` the block is created and the
@@ -388,7 +468,10 @@ paths:
       x-roles: [STUDENT, STAFF, RESOURCE_MANAGER, TECHNICIAN, SYSTEM_ADMIN]
       x-requirements: [FR-BKG-5, NFR-PRIV-1]
       parameters:
-        - { name: state, in: query, schema: { type: array, items: { $ref: '#/components/schemas/BookingState' } }, style: form, explode: false }
+        - name: state
+          in: query
+          description: Comma-separated `BookingState` values, e.g. `PENDING,CONFIRMED`
+          schema: { type: string }
         - { name: resourceId, in: query, description: 'Managers/technicians only; ignored for others (own bookings only)', schema: { type: string, format: uuid } }
         - { name: from, in: query, schema: { type: string, format: date-time } }
         - { name: to, in: query, schema: { type: string, format: date-time } }
@@ -410,11 +493,14 @@ paths:
     post:
       tags: [bookings]
       operationId: createBooking
-      summary: Request a booking
+      summary: Request a booking of GPUs
       description: |
-        Validates INV-1..INV-4 and BR-1..BR-8 (order defined in business-rules.md §3).
-        Returns CONFIRMED if the resource needs no approval, otherwise PENDING (which holds capacity).
-      x-roles: [STUDENT, STAFF, RESOURCE_MANAGER, TECHNICIAN]
+        Validates INV-3, BR-7…BR-5, INV-4, INV-2 and INV-1 (order defined in
+        business-rules.md §3). Returns `CONFIRMED` if the GPU node needs no approval,
+        otherwise `PENDING` (which holds capacity until it expires).
+        `onBehalfOfUserId` is specified but not supported in M02; passing it returns
+        422 `VALIDATION_ERROR`.
+      x-roles: [STUDENT, STAFF, RESOURCE_MANAGER, TECHNICIAN, SYSTEM_ADMIN]
       x-requirements: [FR-BKG-1, FR-BKG-2, FR-BKG-3, FR-BKG-4, INV-1, INV-3, INV-4, INV-6]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -444,7 +530,7 @@ paths:
               schema: { $ref: '#/components/schemas/Problem' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403':
-          description: CERTIFICATION_REQUIRED, DEPARTMENT_NOT_ALLOWED, USER_SUSPENDED
+          description: FORBIDDEN, CERTIFICATION_REQUIRED, DEPARTMENT_NOT_ALLOWED, USER_SUSPENDED
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -455,10 +541,11 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
         '422':
-          description: INVALID_INTERVAL, INVALID_QUANTITY, DURATION_OUT_OF_RANGE, OUTSIDE_BOOKING_WINDOW, QUANTITY_TOO_LARGE, QUOTA_EXCEEDED, IDEMPOTENCY_KEY_REUSED
+          description: INVALID_INTERVAL, INVALID_QUANTITY, DURATION_OUT_OF_RANGE, OUTSIDE_BOOKING_WINDOW, QUANTITY_TOO_LARGE, QUOTA_EXCEEDED, IDEMPOTENCY_KEY_REUSED, REASON_REQUIRED, VALIDATION_ERROR
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
 
   /bookings/{bookingId}:
     parameters:
@@ -480,6 +567,7 @@ paths:
       tags: [bookings]
       operationId: rescheduleBooking
       summary: Change the interval/quantity atomically (cancel-and-rebook semantics)
+      x-status: planned
       x-roles: [STUDENT, STAFF, RESOURCE_MANAGER, TECHNICIAN]
       x-requirements: [FR-BKG-7]
       parameters:
@@ -515,7 +603,12 @@ paths:
       tags: [bookings]
       operationId: cancelBooking
       summary: Cancel a PENDING or CONFIRMED booking
-      x-roles: [STUDENT, STAFF, RESOURCE_MANAGER, TECHNICIAN]
+      description: |
+        The booker may cancel their own booking. A Resource Manager may cancel a booking on a
+        node of their department. Other technicians/managers get 403 (if they can view the
+        booking) or 404 (otherwise). A cancellation after the policy cutoff is flagged as a
+        late cancellation (BR-9).
+      x-roles: [STUDENT, STAFF, RESOURCE_MANAGER, TECHNICIAN, SYSTEM_ADMIN]
       x-requirements: [FR-BKG-6, BR-9, INV-5]
       requestBody:
         content:
@@ -530,6 +623,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Booking' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/InvalidTransition' }
 
@@ -540,6 +634,9 @@ paths:
       tags: [approvals]
       operationId: approveBooking
       summary: Approve a PENDING booking (re-checks eligibility)
+      description: |
+        Re-checks BR-7, BR-4 and BR-3 at decision time. With `override: true` a comment of at
+        least 3 characters is required (422 `REASON_REQUIRED`); the override is audited.
       x-roles: [RESOURCE_MANAGER]
       x-requirements: [FR-APR-2, FR-APR-4, BR-3]
       requestBody:
@@ -563,6 +660,11 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
+        '422':
+          description: REASON_REQUIRED (override without a comment)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
 
   /bookings/{bookingId}/reject:
     parameters:
@@ -574,14 +676,17 @@ paths:
       x-roles: [RESOURCE_MANAGER]
       x-requirements: [FR-APR-2]
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema:
               type: object
-              required: [reason]
               properties:
-                reason: { type: string, minLength: 3, maxLength: 500 }
+                reason:
+                  type: string
+                  minLength: 3
+                  maxLength: 500
+                  description: Required; missing or shorter than 3 characters → 422 REASON_REQUIRED
       responses:
         '200':
           description: Rejected
@@ -603,7 +708,8 @@ paths:
     post:
       tags: [bookings]
       operationId: checkInBooking
-      summary: Check in (start-15min .. start+15min)
+      summary: Claim the GPUs (start-15min .. start+15min)
+      x-status: planned
       x-roles: [STUDENT, STAFF, RESOURCE_MANAGER, TECHNICIAN]
       x-requirements: [FR-USE-1]
       responses:
@@ -625,7 +731,8 @@ paths:
     post:
       tags: [bookings]
       operationId: checkOutBooking
-      summary: Check out; releases remaining time (rounded up to 15 min)
+      summary: Release the GPUs; releases remaining time (rounded up to 15 min)
+      x-status: planned
       x-roles: [STUDENT, STAFF, RESOURCE_MANAGER, TECHNICIAN]
       x-requirements: [FR-USE-4]
       responses:
@@ -690,7 +797,8 @@ paths:
     get:
       tags: [policies]
       operationId: listQuotaRules
-      summary: Weekly quota rules of a department
+      summary: Weekly GPU-hour quota rules of a department
+      description: Each rule sets the weekly GPU-hour allowance (quantity × duration) per GPU class and base role.
       x-roles: [STUDENT, STAFF, RESOURCE_MANAGER, TECHNICIAN, SYSTEM_ADMIN]
       x-requirements: [FR-POL-2]
       responses:
@@ -704,7 +812,12 @@ paths:
     put:
       tags: [policies]
       operationId: replaceQuotaRules
-      summary: Replace all quota rules of a department
+      summary: Replace all weekly GPU-hour quota rules of a department
+      description: |
+        Replaces the department's rules atomically; duplicate `(category, role)` pairs are
+        rejected with 422 `VALIDATION_ERROR`. An unknown department should return 404.
+        M02 gap: the code currently returns 500 for an unknown `departmentId` (see
+        `info.description`).
       x-roles: [RESOURCE_MANAGER]
       x-requirements: [FR-POL-2]
       requestBody:
@@ -723,12 +836,23 @@ paths:
                 type: array
                 items: { $ref: '#/components/schemas/QuotaRule' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Unknown department (intended; M02 returns 500 — gap)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422':
+          description: Duplicate (category, role) pair (VALIDATION_ERROR)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
 
   /reports/utilization:
     get:
       tags: [reports]
       operationId: getUtilizationReport
-      summary: Monthly utilisation per resource
+      summary: Monthly utilisation per GPU node, in GPU-hours
+      x-status: planned
       x-roles: [RESOURCE_MANAGER, SYSTEM_ADMIN]
       x-requirements: [FR-REP-1, FR-REP-2]
       parameters:
@@ -813,6 +937,13 @@ components:
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
+    ServiceUnavailable:
+      description: TEMPORARILY_UNAVAILABLE (bounded lock wait); retry after the Retry-After header
+      headers:
+        Retry-After: { schema: { type: string } }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
 
   schemas:
     Role:
@@ -821,7 +952,7 @@ components:
 
     User:
       type: object
-      required: [id, email, displayName, departmentId, baseRole]
+      required: [id, email, displayName, departmentId, baseRole, scopedRoles, suspendedUntil]
       properties:
         id: { type: string }
         email: { type: string, format: email }
@@ -834,12 +965,14 @@ components:
             type: object
             properties:
               role: { $ref: '#/components/schemas/Role' }
-              departmentId: { type: string, format: uuid }
+              departmentId: { type: [string, 'null'], format: uuid }
         suspendedUntil: { type: [string, 'null'], format: date-time }
-        strikesLast30Days: { type: integer, minimum: 0 }
 
     ResourceType:
       type: string
+      description: |
+        v0.2 accepts only `COMPUTE` (GPU nodes); other values are rejected with
+        422 `VALIDATION_ERROR` (AC-13.1b). `EQUIPMENT` and `ROOM` are reserved for later.
       enum: [EQUIPMENT, COMPUTE, ROOM]
 
     BookingPolicy:
@@ -863,12 +996,19 @@ components:
       required: [departmentId, name, type, category, capacity]
       properties:
         departmentId: { type: string, format: uuid }
-        name: { type: string, minLength: 2, maxLength: 120 }
+        name: { type: string, minLength: 2, maxLength: 120, examples: [GPU-01, A100-01] }
         type: { $ref: '#/components/schemas/ResourceType' }
-        category: { type: string, minLength: 2, maxLength: 60, examples: [gpu, microscopy, 3d-printer, seminar-room] }
+        category: { type: string, minLength: 2, maxLength: 60, description: GPU class, examples: [gpu-rtx, gpu-a100] }
         description: { type: string, maxLength: 4000 }
-        location: { type: string, maxLength: 200 }
-        capacity: { type: integer, minimum: 1, maximum: 1024 }
+        location: { type: string, maxLength: 200, examples: [Data centre B, rack B2] }
+        capacity:
+          type: integer
+          minimum: 1
+          maximum: 16
+          description: Number of GPUs in the node. Requirements v0.2 set maximum 16; M02 code still accepts up to 1024 (gap).
+          x-status: gap
+        gpuModel: { type: [string, 'null'], maxLength: 120, examples: [NVIDIA A100 80GB, NVIDIA RTX 4090] }
+        gpuMemoryGb: { type: [integer, 'null'], minimum: 1, examples: [80, 24] }
         policy: { $ref: '#/components/schemas/BookingPolicy' }
 
     Resource:
@@ -912,10 +1052,10 @@ components:
         quantity: { type: integer, minimum: 1, default: 1 }
         purpose: { type: string, maxLength: 500 }
         onBehalfOfUserId:
-          type: string
-          description: Managers only, with override (OQ-8)
+          type: [string, 'null']
+          description: Managers only, with override (OQ-8). Not supported in M02; sending it returns 422 VALIDATION_ERROR.
         override: { type: boolean, default: false }
-        overrideReason: { type: string, maxLength: 500 }
+        overrideReason: { type: [string, 'null'], maxLength: 500 }
 
     Booking:
       type: object
@@ -927,7 +1067,7 @@ components:
         start: { type: string, format: date-time }
         end: { type: string, format: date-time }
         quantity: { type: integer, minimum: 1 }
-        purpose: { type: string }
+        purpose: { type: [string, 'null'] }
         state: { $ref: '#/components/schemas/BookingState' }
         cancelReason: { type: [string, 'null'], enum: [USER, MANAGER, MAINTENANCE, RESOURCE_RETIRED, null] }
         lateCancellation: { type: boolean, default: false }
@@ -967,20 +1107,25 @@ components:
     QuotaRule:
       type: object
       required: [category, role, hoursPerWeek]
+      description: |
+        Weekly quota in **GPU-hours** (`quantity × duration`) per GPU class and base role.
+        The domain/DB column is `gpu_hours_per_week`; the API field is `hoursPerWeek`.
       properties:
-        category: { type: string }
+        category: { type: string, description: GPU class, e.g. gpu-rtx }
         role: { type: string, enum: [STUDENT, STAFF] }
-        hoursPerWeek: { type: number, minimum: 0 }
+        hoursPerWeek: { type: number, minimum: 0, description: Weekly limit in GPU-hours }
 
     QuotaStatus:
       type: object
-      required: [category, limitHours, usedHours, remainingHours]
+      required: [category, departmentId, week, limitHours, usedHours, remainingHours]
+      description: Used and remaining weekly **GPU-hours** for one GPU class and department.
       properties:
-        category: { type: string }
-        week: { type: string }
-        limitHours: { type: number }
-        usedHours: { type: number }
-        remainingHours: { type: number }
+        category: { type: string, description: GPU class }
+        departmentId: { type: string, format: uuid }
+        week: { type: string, examples: [2026-W50] }
+        limitHours: { type: number, description: Weekly limit in GPU-hours }
+        usedHours: { type: number, description: GPU-hours booked in the week }
+        remainingHours: { type: number, description: Remaining GPU-hours (never below 0) }
 
     AuditEntry:
       type: object
@@ -997,14 +1142,15 @@ components:
 
     UtilizationRow:
       type: object
+      description: Monthly utilisation of one GPU node, reported in GPU-hours (FR-REP-1, AC-15.2). Not implemented in M02.
       properties:
         resourceId: { type: string, format: uuid }
         resourceName: { type: string }
-        month: { type: string }
-        availableHours: { type: number }
-        bookedHours: { type: number }
-        usedHours: { type: number }
-        noShowHours: { type: number }
+        month: { type: string, examples: ['2026-12'] }
+        availableGpuHours: { type: number }
+        bookedGpuHours: { type: number }
+        usedGpuHours: { type: number }
+        noShowGpuHours: { type: number }
         utilizationRate: { type: number, minimum: 0, maximum: 1 }
 
     Problem:
@@ -1045,6 +1191,8 @@ components:
             - FORBIDDEN
             - NOT_FOUND
             - UNAUTHENTICATED
+            - TEMPORARILY_UNAVAILABLE
+            - INTERNAL_ERROR
         correlationId: { type: string, description: 'Same as X-Correlation-ID response header (NFR-OBS-1)' }
         details:
           type: object
