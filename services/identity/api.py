@@ -18,7 +18,7 @@ from services.identity.authz import (
     authorize,
     can,
 )
-from services.identity.models import User
+from services.identity.models import Department, User
 
 __all__ = [
     "RESOURCE_MANAGER",
@@ -31,6 +31,7 @@ __all__ = [
     "authorize",
     "can",
     "current_user",
+    "department_exists",
     "get_user_info",
     "lock_user",
 ]
@@ -44,6 +45,10 @@ class UserInfo:
     department_id: uuid.UUID
     base_role: str
     suspended_until: datetime | None
+
+
+def department_exists(session: Session, department_id: uuid.UUID) -> bool:
+    return session.get(Department, department_id) is not None
 
 
 def get_user_info(session: Session, user_id: str) -> UserInfo | None:

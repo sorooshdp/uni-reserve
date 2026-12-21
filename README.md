@@ -13,7 +13,7 @@ Stack (per course): FastAPI · PostgreSQL · Redis · Docker / Kubernetes. Rabbi
 |---------|-------|--------|
 | 00 | Specify Before You Build | ✅ specification v0.2 (GPU scope); AI spec review exercise pending |
 | 01 | Architecture Under Pressure | ✅ architecture v0.2 aligned with the M02 implementation, ADR-001 & ADR-002 accepted, ADR-003 planned; AI architecture review pending |
-| 02 | Monolith First | ✅ booking core running in docker-compose, 159 tests green, race evidence (50 runs, ADR-002 §5), mutation re-run recorded; known gaps listed below; AI boundary runs and C1–C5 change experiments pending |
+| 02 | Monolith First | ✅ booking core running in docker-compose, unit/integration/race tests green, race evidence (50 runs, ADR-002 §5), mutation re-run recorded; M02 contract gaps closed and tested; AI boundary runs and C1–C5 change experiments pending |
 | 03–14 | … | ⏳ |
 
 ## Quick start
@@ -71,7 +71,7 @@ The course brief is written for CampusFlow (courses, students, enrollments). Uni
 | [`services/`](services/) | Modules `platform`, `identity`, `catalog`, `policy`, `booking`, `audit`, `notification`; each exposes `api.py` only |
 | [`app/main.py`](app/main.py), [`workers/main.py`](workers/main.py) | Composition root (API) and the worker (expiry, outbox delivery); same image |
 | [`migrations/`](migrations/) | Alembic; schema with the invariant constraints and triggers of `architecture.md` §7.1 |
-| [`tests/unit/`](tests/unit/) + [`tests/integration/`](tests/integration/) | 159 tests (99 unit, no DB; 60 integration, real PostgreSQL); [`tests/load/race_last_unit.py`](tests/load/race_last_unit.py) is the QAS-3 race |
+| [`tests/unit/`](tests/unit/) + [`tests/integration/`](tests/integration/) | Unit tests (no DB) + integration tests (real PostgreSQL); [`tests/load/race_last_unit.py`](tests/load/race_last_unit.py) is the QAS-3 race |
 | [`scripts/mutation_check.sh`](scripts/mutation_check.sh) | Mutation check: 8 scripted mutants; 7 killed, M11 survives via the database exclusion constraint (defence in depth) |
 | [`ci/workflow.yml`](ci/workflow.yml) | Symlink to [`.github/workflows/ci.yml`](.github/workflows/ci.yml): lint, import contracts, unit, integration, race (5 runs), image build |
 | [`infrastructure/docker/docker-compose.yml`](infrastructure/docker/docker-compose.yml) | Local environment; the root [`compose.yaml`](compose.yaml) includes it |
@@ -82,7 +82,9 @@ The course brief is written for CampusFlow (courses, students, enrollments). Uni
 
 Implemented in Mission 02: users and roles from SSO claims, GPU catalogue (create/get/search), availability and search, booking with the full validation order, row locks and idempotency, cancel, approve/reject, approval queue, audit history, certifications (grant/revoke/list), quota rules and quota status, pending expiry, outbox e-mails with retry, correlation IDs and Prometheus metrics, and a thin web client.
 
-Known gaps and planned work (recorded in [`openapi.yaml`](docs/specifications/openapi.yaml), [`architecture.md`](docs/architecture.md) and [`traceability-matrix.md`](docs/traceability-matrix.md)): the `gpuModel` filter is not implemented; `capacity` still allows 1024 instead of the required 16; `PUT /departments/{id}/quota-rules` returns 500 for an unknown department; `GET /users/me/quota` is not filtered to the caller's department; certification authorisation is not yet department-scoped; claim/release and no-show (FR-USE), the maintenance API, reschedule, resource update/retire, reports, reminders and the invariant checker are not implemented; several of those lack tests.
+The five M02 contract gaps are closed and covered by tests: the `gpuModel` filter is implemented; `capacity` is capped at 16 in the API schema and by a database migration; `PUT /departments/{id}/quota-rules` returns 404 for an unknown department; `GET /users/me/quota` is filtered to the caller's department; and certification grant/revoke/list is scoped to Resource Managers of the target user's department.
+
+Planned work still open (recorded in [`openapi.yaml`](docs/specifications/openapi.yaml), [`architecture.md`](docs/architecture.md) and [`traceability-matrix.md`](docs/traceability-matrix.md)): claim/release and no-show (FR-USE), the maintenance API, reschedule, resource update/retire, reports, reminders and the invariant checker are not implemented; several of those lack tests.
 
 ## Mission 01 deliverables
 

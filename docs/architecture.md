@@ -131,7 +131,7 @@ scripts/seed.py      development fixtures (CS/PHY, GPU-01, GPU-02, A100-01, alic
 |------------------------------|--------|---------------|
 | `getHealth` | `app/main.py` (platform) | Implemented |
 | `getCurrentUser` | identity | Implemented |
-| `listResources`, `getResource`, `createResource` | catalog | Implemented (`COMPUTE` only; `gpuModel` filter and `updateResource` missing) |
+| `listResources`, `getResource`, `createResource` | catalog | Implemented (`COMPUTE` only; capacity 1–16; `gpuModel` filter supported) |
 | `updateResource`, `retireResource` | planned: booking + catalog | **Planned** (`x-status: planned`) |
 | `getResourceAvailability`, `searchAvailability` | booking | Implemented |
 | `listMaintenanceBlocks`, `createMaintenanceBlock` | planned: booking | **Planned** (table and availability marking exist) |
@@ -139,7 +139,7 @@ scripts/seed.py      development fixtures (CS/PHY, GPU-01, GPU-02, A100-01, alic
 | `rescheduleBooking`, `checkInBooking`, `checkOutBooking` | planned: booking | **Planned** |
 | `getApprovalQueue`, `approveBooking`, `rejectBooking` | booking | Implemented |
 | `getBookingAudit` | booking → audit | Implemented (`booking` checks visibility, 404 otherwise, then reads `audit`) |
-| `getMyQuota`, `listQuotaRules`, `replaceQuotaRules`, `listCertifications`, `grantCertification`, `revokeCertification` | policy | Implemented (known gaps: quota department filter, unknown department → 500, certification scope) |
+| `getMyQuota`, `listQuotaRules`, `replaceQuotaRules`, `listCertifications`, `grantCertification`, `revokeCertification` | policy | Implemented (quota filtered to caller's department; department-scoped certifications) |
 | `getUtilizationReport` | planned: reporting | **Planned** |
 
 ---
@@ -366,8 +366,8 @@ The architecture is meant to grow by **adding infrastructure around the monolith
 
 | Artefact | Change | Status in v0.2 |
 |----------|--------|----------------|
-| `traceability-matrix.md` | Real code/test paths and statuses per requirement | Updated (Mission 01/02 docs commit; gaps recorded) |
-| `specifications/openapi.yaml` | GPU fields, `QuotaStatus.departmentId`, missing error codes, `x-status: planned` on unimplemented operations, known gaps in `info.description` | Updated to 0.2.0 |
+| `traceability-matrix.md` | Real code/test paths and statuses per requirement | Updated (Mission 01/02 docs commit; M02 contract gaps closed and retested) |
+| `specifications/openapi.yaml` | GPU fields, `QuotaStatus.departmentId`, missing error codes, `x-status: planned` on unimplemented operations, five M02 contract gaps documented then closed | Updated to 0.2.0 (gap descriptions removed) |
 | `specifications/business-rules.md` | BR-5 in GPU-hours; GPU domain model; ADR-002 lock/pre-check note | Updated to 0.2 |
 | `adr/ADR-002.md` | Concurrency decision, evidence and status | Accepted (2026-12-19) |
 | `README.md` | Mission 01/02 deliverables and how to run the stack | See `README.md` |
@@ -380,3 +380,4 @@ The architecture is meant to grow by **adding infrastructure around the monolith
 |---------|------|--------|-------------|
 | 0.1 | 2026-12-14 | Initial version: context, container and component views, runtime flows, data, deployment, roadmap | Drafted with an AI assistant from requirements v0.2, quality-attributes.md and ADR-001; **reviewed by: Soroosh Dadashi** |
 | 0.2 | 2026-12-19 | Alignment with the Mission 02 implementation: actual code layout and operation status, worker jobs, tables/indexes/tests, compose services, ADR-001/ADR-002 accepted, M02 evidence and known gaps | Updated with an AI assistant from the repository code, tests and ADR-002; **reviewed by: Soroosh Dadashi** |
+| 0.2.1 | 2026-12-21 | Closed the five M02 contract gaps (catalogue filter/capacity, quota rules and quota status, certification scope) and updated operation status | Updated with an AI assistant; **reviewed by: Soroosh Dadashi** |

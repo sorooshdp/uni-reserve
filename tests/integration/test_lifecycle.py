@@ -1,13 +1,16 @@
-"""Cancel, approve, reject, privacy, audit history (FR-BKG-5/6, FR-APR-1..4, FR-AUD-1/2)."""
+"""Cancel, approve, reject, privacy, audit history, quotas, certifications
+(FR-BKG-5/6, FR-APR-1..4, FR-AUD-1/2, FR-POL-1..3)."""
 
+import uuid
 from datetime import timedelta
 
 from sqlalchemy import select
 
 from scripts import seed
 from services.notification.models import OutboxMessage
-from services.policy.models import Certification
+from services.policy.models import Certification, QuotaRule
 from tests.integration.helpers import A100_01, ALICE, BOB, CARL, GPU_01, MARIA, book, code
+from tests.support import auth
 
 API = "/api/v1"
 
@@ -165,6 +168,42 @@ def test_my_quota(client):
     }
 
 
+def test_my_quota_is_filtered_to_callers_department(client, session):
+    session.add(
+        QuotaRule(
+            department_id=seed.PHY,
+            category="gpu-rtx",
+            role="STUDENT",
+            gpu_hours_per_week=999,
+        )
+    )
+    session.commit()
+    quota = client.get(f"{API}/users/me/quota", headers=ALICE).json()
+    assert quota
+    assert {q["departmentId"] for q in quota} == {str(seed.CS)}
+    assert all(q["limitHours"] != 999 for q in quota)
+
+
+def test_quota_rules_replace_and_unknown_department(client):
+    rules = [
+        {"category": "gpu-rtx", "role": "STUDENT", "hoursPerWeek": 50},
+        {"category": "gpu-rtx", "role": "STAFF", "hoursPerWeek": 100},
+    ]
+    expected = sorted(rules, key=lambda r: (r["category"], r["role"]))
+    replaced = client.put(f"{API}/departments/{seed.CS}/quota-rules", json=rules, headers=MARIA)
+    assert replaced.status_code == 200
+    assert replaced.json() == expected
+    listed = client.get(f"{API}/departments/{seed.CS}/quota-rules", headers=ALICE).json()
+    assert listed == expected
+    other_department = client.put(
+        f"{API}/departments/{seed.PHY}/quota-rules", json=rules, headers=MARIA
+    )
+    assert other_department.status_code == 403
+    unknown = client.put(f"{API}/departments/{uuid.uuid4()}/quota-rules", json=rules, headers=MARIA)
+    assert unknown.status_code == 404
+    assert code(unknown) == "NOT_FOUND"
+
+
 def test_certification_grant_and_list(client):
     r = client.post(
         f"{API}/users/{seed.ALICE}/certifications",
@@ -182,3 +221,33 @@ def test_certification_grant_and_list(client):
         headers=ALICE,
     )
     assert denied.status_code == 403
+    revoked = client.delete(
+        f"{API}/users/{seed.ALICE}/certifications/{r.json()['id']}", headers=MARIA
+    )
+    assert revoked.status_code == 204
+    assert client.get(f"{API}/users/me/certifications", headers=ALICE).json()[0]["revokedAt"]
+
+
+def test_certification_management_is_department_scoped(client, session):
+    phy_user = str(uuid.uuid4())
+    phy_auth = auth(phy_user, department="PHY", base_role="STUDENT")
+    assert client.get(f"{API}/users/me", headers=phy_auth).status_code == 200
+    grant = client.post(
+        f"{API}/users/{phy_user}/certifications",
+        json={"certificationTypeId": str(seed.A100_ONBOARDING)},
+        headers=MARIA,
+    )
+    assert grant.status_code == 403
+    assert client.get(f"{API}/users/{phy_user}/certifications", headers=MARIA).status_code == 403
+    cert = Certification(
+        user_id=phy_user,
+        certification_type_id=seed.A100_ONBOARDING,
+        granted_by=seed.MARIA,
+    )
+    session.add(cert)
+    session.commit()
+    cert_id = cert.id
+    revoked = client.delete(f"{API}/users/{phy_user}/certifications/{cert_id}", headers=MARIA)
+    assert revoked.status_code == 403
+    session.expire_all()
+    assert session.get(Certification, cert_id).revoked_at is None

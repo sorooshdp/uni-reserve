@@ -53,6 +53,13 @@ def test_ac_1_1_filter_by_category(client):
     assert names == ["GPU-01", "GPU-02"]
 
 
+def test_ac_1_1_filter_by_gpu_model(client):
+    r = client.get(f"{API}/resources", params={"gpuModel": "a100"}, headers=ALICE)
+    assert [item["name"] for item in r.json()["items"]] == ["A100-01"]
+    missing = client.get(f"{API}/resources", params={"gpuModel": "H100"}, headers=ALICE)
+    assert missing.json()["items"] == []
+
+
 def test_ac_1_2_retired_resources_hidden_by_default(client, session):
     from services.catalog.models import Resource
 
@@ -105,6 +112,14 @@ def test_only_compute_nodes_in_v1(client):
     r = client.post(f"{API}/resources", json=_node(type="ROOM"), headers=MARIA)
     assert r.status_code == 422
     assert code(r) == "VALIDATION_ERROR"
+
+
+def test_capacity_is_bounded_to_16(client):
+    created = client.post(f"{API}/resources", json=_node(capacity=16), headers=MARIA)
+    assert created.status_code == 201
+    too_big = client.post(f"{API}/resources", json=_node(name="GPU-17", capacity=17), headers=MARIA)
+    assert too_big.status_code == 422
+    assert code(too_big) == "VALIDATION_ERROR"
 
 
 def test_metrics_endpoint_exposes_red_metrics(client):

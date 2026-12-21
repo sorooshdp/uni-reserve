@@ -20,6 +20,7 @@ def list_resources(
     q: str | None = Query(None, max_length=100),
     type: ResourceType | None = None,
     category: str | None = None,
+    gpu_model: str | None = Query(None, alias="gpuModel"),
     department_id: uuid.UUID | None = Query(None, alias="departmentId"),
     location: str | None = None,
     include_retired: bool = Query(False, alias="includeRetired"),
@@ -36,6 +37,8 @@ def list_resources(
         stmt = stmt.where(Resource.type == type.value)
     if category:
         stmt = stmt.where(Resource.category == category)
+    if gpu_model:
+        stmt = stmt.where(Resource.gpu_model.ilike(f"%{gpu_model}%"))
     if department_id:
         stmt = stmt.where(Resource.department_id == department_id)
     if location:

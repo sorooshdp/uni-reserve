@@ -89,3 +89,13 @@ def test_inv3_check_constraints(session):
     with pytest.raises(DBAPIError, match="aligned_15_min"):
         session.commit()
     session.rollback()
+
+
+def test_resource_capacity_check_constraint(session):
+    from services.catalog.models import Resource
+
+    resource = session.get(Resource, uuid.UUID(GPU_01))
+    resource.capacity = 17
+    with pytest.raises(DBAPIError, match="capacity_range"):
+        session.commit()
+    session.rollback()

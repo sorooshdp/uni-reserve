@@ -33,7 +33,7 @@ class Resource(Base):
 
     __tablename__ = "resources"
     __table_args__ = (
-        CheckConstraint("capacity BETWEEN 1 AND 1024", name="capacity_range"),
+        CheckConstraint("capacity BETWEEN 1 AND 16", name="capacity_range"),
         CheckConstraint("min_duration_minutes <= max_duration_minutes", name="duration_order"),
         CheckConstraint("status IN ('ACTIVE', 'RETIRED')", name="status_values"),
     )

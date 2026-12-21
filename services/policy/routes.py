@@ -15,6 +15,7 @@ from services.identity.api import (
     authorize,
     can,
     current_user,
+    department_exists,
     get_user_info,
 )
 from services.platform.clock import Clock, get_clock
@@ -84,7 +85,10 @@ def get_my_quota(
     label = f"{iso.year}-W{iso.week:02d}"
     rules = session.scalars(
         select(QuotaRule)
-        .where(QuotaRule.role == user.base_role)
+        .where(
+            QuotaRule.role == user.base_role,
+            QuotaRule.department_id == user.department_id,
+        )
         .order_by(QuotaRule.category, QuotaRule.department_id)
     )
     result = []
@@ -135,6 +139,9 @@ def replace_quota_rules(
     user: CurrentUser = Depends(current_user),
     session: Session = Depends(get_session),
 ) -> list[QuotaRuleIO]:
+    authorize(user, "quota.manage")
+    if not department_exists(session, department_id):
+        raise not_found("Department")
     authorize(user, "quota.manage", department_id)
     keys = {(r.category, r.role) for r in rules}
     if len(keys) != len(rules):
@@ -155,6 +162,14 @@ def replace_quota_rules(
 
 def _resolve_user_id(user_id: str, user: CurrentUser) -> str:
     return user.id if user_id == "me" else user_id
+
+
+def _authorize_managed_user(session: Session, target_id: str, manager: CurrentUser) -> None:
+    """A Resource Manager may manage certifications only for users in their departments."""
+    target = get_user_info(session, target_id)
+    if target is None:
+        raise not_found("User")
+    authorize(manager, "certification.manage", target.department_id)
 
 
 def _cert_out(session: Session, certs: list[Certification]) -> list[CertificationOut]:
@@ -185,8 +200,10 @@ def list_certifications(
     session: Session = Depends(get_session),
 ) -> list[CertificationOut]:
     target = _resolve_user_id(user_id, user)
-    if target != user.id and not can(user, "certification.manage"):
-        raise forbidden("Only own certifications, or as a Resource Manager")
+    if target != user.id:
+        if not can(user, "certification.manage"):
+            raise forbidden("Only own certifications, or as a Resource Manager")
+        _authorize_managed_user(session, target, user)
     certs = list(
         session.scalars(
             select(Certification)
@@ -211,8 +228,7 @@ def grant_certification(
 ) -> CertificationOut:
     authorize(user, "certification.manage")
     target = _resolve_user_id(user_id, user)
-    if get_user_info(session, target) is None:
-        raise not_found("User")
+    _authorize_managed_user(session, target, user)
     if not certification_type_names(session, {body.certification_type_id}):
         raise not_found("Certification type")
     cert = Certification(
@@ -240,8 +256,10 @@ def revoke_certification(
     clock: Clock = Depends(get_clock),
 ) -> Response:
     authorize(user, "certification.manage")
+    target = _resolve_user_id(user_id, user)
+    _authorize_managed_user(session, target, user)
     cert = session.get(Certification, certification_id)
-    if cert is None or cert.user_id != _resolve_user_id(user_id, user):
+    if cert is None or cert.user_id != target:
         raise not_found("Certification")
     if cert.revoked_at is None:
         cert.revoked_at = clock.now()

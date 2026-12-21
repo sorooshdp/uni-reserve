@@ -37,7 +37,7 @@ class ResourceInput(ApiModel):
     category: str = Field(min_length=2, max_length=60)
     description: str | None = Field(None, max_length=4000)
     location: str | None = Field(None, max_length=200)
-    capacity: int = Field(ge=1, le=1024)
+    capacity: int = Field(ge=1, le=16)
     gpu_model: str | None = Field(None, max_length=120)
     gpu_memory_gb: int | None = Field(None, ge=1)
     policy: BookingPolicy = Field(default_factory=BookingPolicy)

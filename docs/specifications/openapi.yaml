@@ -23,17 +23,9 @@ info:
       (`services/*/routes.py`) and covered by tests as recorded in `docs/traceability-matrix.md`.
     - Operations with `x-status: planned` are specified here but **not implemented** in M02;
       their request/response schemas are the intended contract for a later mission.
-    - Known contract/implementation gaps in M02 (tracked in `docs/traceability-matrix.md`):
-      1. `GET /resources` documents the `gpuModel` filter required by FR-RES-2 v0.2, but the
-         M02 code does not filter on it yet (`x-status: gap`).
-      2. `ResourceInput.capacity` has `maximum: 16` per requirements v0.2; the M02 code and
-         database check still accept up to 1024 (`x-status: gap`).
-      3. `PUT /departments/{departmentId}/quota-rules` for an unknown department currently
-         returns 500 instead of 404 (`x-status: gap`).
-      4. `GET /users/me/quota` currently returns quota rules for all departments, not only the
-         caller's department.
-      5. Certification grant/revoke is allowed for any Resource Manager (not yet scoped to the
-         target user's department or certification type).
+    - The five M02 contract/implementation gaps recorded in the earlier draft (GPU-model
+      filter, capacity maximum, unknown department on quota rules, quota department filter,
+      and certification authorisation scope) are closed; see `docs/traceability-matrix.md`.
 servers:
   - url: http://localhost:8000/api/v1
     description: Local docker-compose
@@ -88,10 +80,8 @@ paths:
       operationId: getMyQuota
       summary: Used and remaining weekly GPU-hours per GPU class
       description: |
-        Returns one entry per quota rule for the caller's base role. Values are **GPU-hours**
-        (`quantity × duration`), not booked hours (FR-POL-3, BR-5).
-        M02 gap: the code currently returns rules for every department instead of filtering to
-        the caller's own department (`departmentId` is returned on each entry).
+        Returns one entry per quota rule for the caller's base role and department. Values are
+        **GPU-hours** (`quantity × duration`), not booked hours (FR-POL-3, BR-5).
       x-roles: [STUDENT, STAFF, RESOURCE_MANAGER, TECHNICIAN, SYSTEM_ADMIN]
       x-requirements: [FR-POL-3]
       parameters:
@@ -118,8 +108,7 @@ paths:
       summary: List a user's certifications (own, or as manager)
       description: |
         Any user may list their own certifications (`me` or their own id). A Resource Manager
-        may list another user's certifications. M02 gap: manager access is not yet scoped to
-        the user's department.
+        may list another user's certifications only if they manage that user's department.
       x-roles: [STUDENT, STAFF, RESOURCE_MANAGER, TECHNICIAN, SYSTEM_ADMIN]
       x-requirements: [FR-POL-1]
       responses:
@@ -136,8 +125,7 @@ paths:
       operationId: grantCertification
       summary: Grant a certification to a user
       description: |
-        M02 gap: any Resource Manager may grant a certification (not yet scoped to the target
-        user's department or certification type).
+        A Resource Manager may grant a certification only to users in a department they manage.
       x-roles: [RESOURCE_MANAGER]
       x-requirements: [FR-POL-1]
       requestBody:
@@ -171,8 +159,8 @@ paths:
       operationId: revokeCertification
       summary: Revoke a certification (soft delete, keeps history)
       description: |
-        Sets `revokedAt`; the row is kept for audit. M02 gap: any Resource Manager may revoke
-        a certification (not yet scoped to the target user's department or certification type).
+        Sets `revokedAt`; the row is kept for audit. A Resource Manager may revoke a
+        certification only for users in a department they manage.
       x-roles: [RESOURCE_MANAGER]
       x-requirements: [FR-POL-1]
       responses:
@@ -198,8 +186,7 @@ paths:
         - { name: location, in: query, schema: { type: string } }
         - name: gpuModel
           in: query
-          description: Filter by GPU model (FR-RES-2 v0.2). Not implemented in the M02 code yet.
-          x-status: gap
+          description: Case-insensitive substring filter on GPU model (FR-RES-2 v0.2).
           schema: { type: string }
         - { name: includeRetired, in: query, schema: { type: boolean, default: false } }
         - $ref: '#/components/parameters/PageCursor'
@@ -815,9 +802,7 @@ paths:
       summary: Replace all weekly GPU-hour quota rules of a department
       description: |
         Replaces the department's rules atomically; duplicate `(category, role)` pairs are
-        rejected with 422 `VALIDATION_ERROR`. An unknown department should return 404.
-        M02 gap: the code currently returns 500 for an unknown `departmentId` (see
-        `info.description`).
+        rejected with 422 `VALIDATION_ERROR`. An unknown department returns 404.
       x-roles: [RESOURCE_MANAGER]
       x-requirements: [FR-POL-2]
       requestBody:
@@ -837,7 +822,7 @@ paths:
                 items: { $ref: '#/components/schemas/QuotaRule' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404':
-          description: Unknown department (intended; M02 returns 500 — gap)
+          description: Unknown department
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -1005,8 +990,7 @@ components:
           type: integer
           minimum: 1
           maximum: 16
-          description: Number of GPUs in the node. Requirements v0.2 set maximum 16; M02 code still accepts up to 1024 (gap).
-          x-status: gap
+          description: Number of GPUs in the node (1-16).
         gpuModel: { type: [string, 'null'], maxLength: 120, examples: [NVIDIA A100 80GB, NVIDIA RTX 4090] }
         gpuMemoryGb: { type: [integer, 'null'], minimum: 1, examples: [80, 24] }
         policy: { $ref: '#/components/schemas/BookingPolicy' }
